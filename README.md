@@ -8,6 +8,8 @@
 
 > 코드를 처음 읽는 분은 [초보자를 위한 코드 설명서](코드설명서.md)를 먼저 보세요.
 >
+> **시연할 때는 [15. 시연 순서와 설명](#15-시연-순서와-설명)을 위에서부터 따라가면 됩니다.** 입력할 명령, 확인할 결과, 말할 내용이 단계별로 정리되어 있습니다.
+>
 > 이 구조를 재고 관리로 응용하는 계획은 [13. 확장 계획](#13-확장-계획-재고-수불-관리로-응용하기), 과제를 진행하며 바꾸고 고친 내용은 [14. 과제 진행 과정](#14-과제-진행-과정)에 있습니다.
 
 ## 1. 실행 방법
@@ -213,7 +215,7 @@ budget_app/
 | 제너레이터 스트리밍 | `repository.py` 의 `JsonlFile.iter_records`, `TransactionRepository.iter_all` / `services.py` 의 `iter_filtered` (모두 `yield`로 한 건씩 처리). 최신순 N건은 `heapq.nlargest`로 상위 N건만 메모리에 유지 |
 | 데코레이터 | `decorators.py` 의 `@handle_errors`(스택트레이스 대신 원인+힌트, 종료 코드), `@log_execution`(실행 로그·시간). `cli.py` 의 `run`과 모든 `cmd_*` 함수에 적용 |
 | 타입 힌트 | 모든 함수의 인자와 반환값 |
-| dataclass | `models.py` 의 `Transaction`, `Budget`, `RecurringRule`, `MonthlySummary`, `ImportResult` |
+| dataclass | `models.py` 의 `Transaction`, `Budget`, `RecurringRule`, `MonthlySummary`, `CategoryRemoval`, `ImportResult` |
 | 원자적 저장 | `repository.py` 의 `JsonlFile.rewrite` — 임시 파일에 모두 쓴 뒤 `os.replace`로 교체 |
 
 ## 7. 보너스 기능
@@ -270,7 +272,7 @@ $ python -m budget_app delete -id TX-999999
 | - | `-data-dir` 로 저장 폴더 변경 | 완료 | 명령 앞·뒤 어디에 써도 동작 |
 | - | 초기 실행 시 파일 자동 생성 + 기본 카테고리(안 A) | 완료 | `services.initialize` |
 | - | 입력 검증(날짜/금액/type/category) | 완료 | `services.validate_*` — add·update·import 공용 |
-| - | dataclass 모델, 클래스 2개 이상 | 완료 | dataclass 5개, 저장소 클래스 5개, 서비스 클래스 1개 |
+| - | dataclass 모델, 클래스 2개 이상 | 완료 | dataclass 6개, 저장소 클래스 5개, 서비스 클래스 1개 |
 | - | 모듈 3개 이상 분리 | 완료 | 8개 모듈 (CLI / 서비스 / 저장소 / 모델 등) |
 | - | 제너레이터 스트리밍 | 완료 | 파일은 `for line in file` + `yield` 로만 읽음 |
 | - | 데코레이터 1개 이상 실제 적용 | 완료 | `@handle_errors`, `@log_execution` |
@@ -687,6 +689,7 @@ flowchart LR
 | 2026-12-19 | 추가 | 확장 계획(13절)과 진행 과정(14절)을 README에 추가 |
 | 2026-12-19 | 수정 | 입력 도중 새 카테고리를 바로 만들 수 있게 변경 (14-2) |
 | 2026-12-19 | 수정 | 사용 중인 카테고리를 대체 카테고리로 옮기고 삭제하는 `-replace` 옵션 추가 (14-2) |
+| 2026-12-19 | 추가 | 시연 가이드(15절) 작성: 명령 순서, 입력값, 확인할 결과, 설명을 실제 실행으로 검증해 정리 |
 
 ### 14-2. 구현 과정에서 다룬 문제와 해결
 
@@ -717,3 +720,298 @@ flowchart LR
 
 - [ ] Windows 환경에서 전체 명령 재실행 후 10절의 실행 환경 갱신
 - [ ] 배운 점과 어려웠던 점(회고) 작성
+
+---
+
+# 시연 가이드
+
+## 15. 시연 순서와 설명
+
+VS Code의 터미널(PowerShell)에서 **위에서부터 순서대로** 입력하면 됩니다. 각 단계의 결과는 이 순서 그대로 실제 실행해 확인한 것입니다.
+
+각 단계 끝의 번호는 그 단계가 뒷받침하는 **과제 목표**입니다.
+
+| 번호 | 과제 목표 (스스로 설명할 수 있어야 하는 것) |
+| --- | --- |
+| ① | 파일 기반 저장으로 영구 저장하고 CRUD/검색/요약/입출력을 구현 |
+| ② | 클래스/모듈 구조와 각 계층(모델/저장소/서비스/CLI)의 책임 |
+| ③ | `yield` 제너레이터로 스트리밍 처리하는 이유와 동작 |
+| ④ | 데코레이터로 공통 관심사(로그/예외/시간 측정)를 분리한 구조와 이유 |
+| ⑤ | 타입 힌트로 입출력 계약을 명확히 했을 때의 이점 |
+
+### 15-1. 시연 전 준비
+
+```powershell
+cd 2-1                       # 프로젝트 폴더로 이동 (README.md가 있는 곳)
+python --version             # 3.10 이상인지 확인
+Rename-Item data data_old    # data 폴더가 이미 있을 때만: 빈 상태에서 시작하기 위해 이름 변경
+```
+
+- 터미널 글자 크기를 키워 둡니다 (`Ctrl` + `+`).
+- VS Code 왼쪽 탐색기에서 `budget_app` 폴더를 펼쳐 둡니다. 파일 8개가 보이는 것 자체가 ②의 근거입니다.
+
+### 15-2. 한눈에 보는 순서
+
+| 단계 | 명령 | 보여 주는 것 | 목표 |
+| --- | --- | --- | --- |
+| 1 | `python -m budget_app -help` | 전체 명령, `-help` 지원 | ② |
+| 2 | `python -m budget_app category list` | 첫 실행 시 저장 파일·기본 카테고리 자동 생성 | ① |
+| 3 | `python -m budget_app add` (일부러 틀리게) | 대화형 입력, 검증, 재입력 | ①④ |
+| 4 | `python -m budget_app add` × 3 | 시연용 데이터 입력 | ① |
+| 5 | `Get-Content data\transactions.jsonl -Encoding UTF8` | 영구 저장, JSONL 형식 | ① |
+| 6 | `python -m budget_app list -limit 3` | 최신순, 스트리밍 | ③ |
+| 7 | `python -m budget_app search ...` | 조건 검색 | ①③ |
+| 8 | `python -m budget_app update -id TX-000001 -amount 45000` | 수정, 원자적 저장 | ① |
+| 9 | `python -m budget_app delete -id TX-999999` | 없는 id, 종료 코드 | ④⑤ |
+| 10 | `budget set` → `summary` | 예산, 사용률 | ① |
+| 11 | `budget set`(낮게) → `summary` | 초과 경고 | ① |
+| 12 | `python -m budget_app summary -month 1999-01` | 데이터 없음 | ① |
+| 13 | `python -m budget_app add` (새 카테고리) | 입력 중 카테고리 생성 | ② |
+| 14 | `category remove` → `-replace` | 사용 중 삭제 차단, 대체 카테고리 | ① |
+| 15 | `export` → `import` | CSV 내보내기/가져오기 | ① |
+| 16 | `Get-Content data\app.log -Encoding UTF8 -Tail 6` | 데코레이터가 남긴 실행 로그 | ④ |
+| 17 | `backup`, `recurring` | 보너스 기능 | ① |
+| 18 | 코드 열어 설명 | 제너레이터, 데코레이터, 타입 힌트, 계층 | ②③④⑤ |
+
+시간이 부족하면 **1, 2, 3, 6, 9, 10, 11, 15, 18** 만 해도 필수 요구사항과 목표 5가지를 모두 보여 줄 수 있습니다.
+
+### 15-3. 단계별 명령과 설명
+
+#### 1단계. 사용법 확인 ②
+
+```powershell
+python -m budget_app -help
+python -m budget_app list -help
+```
+
+- **확인:** 명령 12개 목록이 나오고, 명령별 `-help`에도 옵션 설명과 예시가 나온다.
+- **설명:** "모든 명령이 `-help`를 지원합니다. 옵션은 과제 규칙대로 하이픈 1개(`-limit`)로 통일했고, 과제 예시에 나온 하이픈 2개(`--limit`)도 함께 받습니다."
+
+#### 2단계. 첫 실행 — 저장 파일 자동 생성 ①
+
+```powershell
+python -m budget_app category list
+```
+
+- **확인:** `[안내] 저장 파일을 새로 만들었습니다`, `[안내] 기본 카테고리를 만들었습니다: food, transport, rent, salary, etc` 가 나오고, 탐색기에 `data` 폴더가 생긴다.
+- **설명:** "저장 파일이 없으면 자동으로 만듭니다. 카테고리 파일이 비어 있을 때는 과제의 (안 A)를 골라 기본 카테고리를 자동 생성합니다. 저장 파일은 거래, 카테고리, 예산으로 나눠 3개 이상입니다."
+
+#### 3단계. 거래 추가 — 일부러 틀리게 입력 ①④
+
+```powershell
+python -m budget_app add
+```
+
+| 질문 | 입력 | 결과 |
+| --- | --- | --- |
+| 날짜 | `2024-13-40` | 오류와 힌트가 나오고 날짜를 다시 물음 |
+| 날짜 | `2024-01-15` | 통과 |
+| 타입 | `expense` | |
+| 카테고리 | `food` | |
+| 금액 | `0` | 오류와 힌트가 나오고 금액을 다시 물음 |
+| 금액 | `15000` | 통과 |
+| 메모 | `점심` | |
+| 태그 | `meal` | |
+
+- **확인:** `[저장 완료] id=TX-000001`
+- **설명:** "입력은 대화형입니다. 틀린 값을 넣으면 스택트레이스 대신 `[오류]` 원인과 `[힌트]` 해결 방법을 보여 주고, 처음부터가 아니라 **틀린 항목만** 다시 묻습니다. 저장이 끝나면 발급된 id를 출력합니다."
+
+#### 4단계. 시연용 데이터 3건 추가 ①
+
+`python -m budget_app add` 를 세 번 실행하고 아래처럼 입력합니다.
+
+| 날짜 | 타입 | 카테고리 | 금액 | 메모 | 태그 | 발급 id |
+| --- | --- | --- | --- | --- | --- | --- |
+| `2024-01-14` | `income` | `salary` | `3000000` | `월급` | (엔터) | TX-000002 |
+| `2024-01-12` | `expense` | `transport` | `20000` | `버스` | (엔터) | TX-000003 |
+| `2024-01-05` | `expense` | `rent` | `150000` | `월세` | `fixed` | TX-000004 |
+
+- **설명:** "수입도 지출도 금액은 양수로 넣고, 구분은 타입으로 합니다. 날짜를 일부러 뒤섞어 넣었는데, 다음 단계에서 최신순으로 정렬되는 것을 보겠습니다."
+
+#### 5단계. 저장된 파일 확인 — 영구 저장 ①
+
+```powershell
+Get-Content data\transactions.jsonl -Encoding UTF8
+```
+
+- **확인:** 거래 4건이 한 줄에 1건씩 보인다. (VS Code 탐색기에서 파일을 클릭해 열어도 됩니다.)
+- **설명:** "저장 포맷은 JSONL입니다. 한 줄이 거래 1건이고, 프로그램이 끝나도 이 파일에 남아 있어서 다음 실행 때 다시 읽습니다. 이것이 영구 저장입니다. 명령마다 프로그램이 새로 실행됐는데도 id가 이어서 발급된 것이 그 증거입니다."
+
+#### 6단계. 목록 조회 — 최신순과 스트리밍 ③
+
+```powershell
+python -m budget_app list -limit 3
+```
+
+- **확인:** 입력 순서가 아니라 날짜순(01-15 → 01-14 → 01-12)으로 3건이 나온다.
+- **설명:** "파일 전체를 한 번에 읽지 않습니다. 저장소가 `yield`로 한 줄씩 내보내고, `heapq.nlargest`가 지나가는 거래 중 최신 3건만 기억합니다. 거래가 100만 건이어도 메모리에는 3건만 올라갑니다. `-limit`을 생략하면 기본값 10입니다."
+
+#### 7단계. 검색 ①③
+
+```powershell
+python -m budget_app search -from 2024-01-01 -to 2024-01-31 -type expense
+python -m budget_app search -q 점심
+python -m budget_app search -tag fixed
+```
+
+- **확인:** 차례로 3건, 1건(점심), 1건(월세)이 최신순으로 나온다.
+- **설명:** "기간, 타입, 카테고리, 메모 키워드, 태그로 검색합니다. 조건을 안 주면 그 조건은 무시합니다. 검색도 제너레이터로 한 건씩 걸러 내고, 조건에 맞는 결과만 모아서 정렬합니다."
+
+#### 8단계. 수정 ①
+
+```powershell
+python -m budget_app update -id TX-000001 -amount 45000
+```
+
+- **확인:** `[수정 완료] id=TX-000001` 과 함께 금액이 45,000으로 바뀐 내용이 나온다.
+- **설명:** "update는 과제의 (안 A) 옵션 방식으로 고정했습니다. 옵션으로 준 항목만 바뀝니다. 파일 중간만 고칠 수 없어서 전체를 **임시 파일에 다시 쓴 뒤 원본과 교체**합니다. 쓰는 도중에 꺼져도 원본은 그대로 남습니다."
+
+#### 9단계. 없는 id와 종료 코드 ④⑤
+
+```powershell
+python -m budget_app delete -id TX-999999
+echo $LASTEXITCODE
+python -m budget_app list -limit 1
+echo $LASTEXITCODE
+```
+
+- **확인:** 첫 명령은 `[오류] id=TX-999999 거래를 찾을 수 없습니다 (없는 데이터).` 와 힌트가 나오고 종료 코드 `1`. 정상 명령 뒤에는 `0`.
+- **설명:** "없는 id는 '없는 데이터'로 처리합니다. 오류는 한 곳, `@handle_errors` 데코레이터가 받아서 원인과 힌트로 바꿔 출력하고 종료 코드를 정합니다. 정상은 0, 오류는 0이 아닌 값입니다. 그리고 id로 찾는 함수의 반환 타입이 `Transaction | None`이라서, 없을 때의 처리를 빠뜨리지 않았습니다."
+
+#### 10단계. 예산과 월별 요약 ①
+
+```powershell
+python -m budget_app budget set -month 2024-01 -amount 500000
+python -m budget_app summary -month 2024-01 -top 3
+```
+
+- **확인:** 총 수입 3,000,000원 / 총 지출 215,000원 / 잔액 2,785,000원 / **예산 500,000원 (사용률 43.0%)** / 지출 TOP 3: rent 150,000 → food 45,000 → transport 20,000
+- **설명:** "한 달의 거래를 한 번만 훑으면서 수입, 지출, 카테고리별 합계를 누적합니다. 예산이 설정되어 있으면 사용률을 함께 보여 줍니다. 예산도 `budgets.jsonl`에 영구 저장됩니다. 215,000 ÷ 500,000 = 43.0%입니다."
+
+#### 11단계. 예산 초과 경고 ①
+
+```powershell
+python -m budget_app budget set -month 2024-01 -amount 200000
+python -m budget_app summary -month 2024-01 -top 3
+```
+
+- **확인:** `예산: 200,000원 (사용률 107.5%)` 와 `[경고] 예산을 15,000원 초과했습니다!`
+- **설명:** "같은 달에 예산을 다시 설정하면 덮어씁니다. 지출이 예산을 넘으면 경고 문구가 나옵니다."
+
+#### 12단계. 데이터가 없는 달 ①
+
+```powershell
+python -m budget_app summary -month 1999-01
+```
+
+- **확인:** `데이터 없음`
+- **설명:** "거래가 없는 달은 0원을 나열하지 않고 '데이터 없음'을 명확히 출력합니다."
+
+#### 13단계. 입력 중 새 카테고리 만들기 ②
+
+```powershell
+python -m budget_app add
+```
+
+| 질문 | 입력 |
+| --- | --- |
+| 날짜 | `2024-01-20` |
+| 타입 | `expense` |
+| 카테고리 | `cafe` |
+| 새로 만들까요? (y/n) | `y` |
+| 금액 | `4500` |
+| 메모 | `아메리카노` |
+| 태그 | (엔터) |
+
+- **확인:** `[저장 완료] category=cafe` 다음에 `[저장 완료] id=TX-000005`
+- **설명:** "등록되지 않은 카테고리는 그대로 저장하지 않고, 만들지 확인한 뒤 등록합니다. 처음에는 오류만 내고 다시 묻게 했는데, 새 카테고리가 필요하면 입력을 중단해야 해서 불편했습니다. 그래서 고쳤습니다. 묻는 일은 CLI가 하고, 이름 검사와 저장은 서비스가 하므로 `category add` 명령과 같은 규칙이 적용됩니다."
+
+#### 14단계. 카테고리 삭제 — 사용 중이면 차단, 대체 카테고리 ①
+
+```powershell
+python -m budget_app category remove -name cafe
+python -m budget_app category remove -name cafe -replace food
+python -m budget_app category list
+```
+
+- **확인:** 첫 명령은 `[오류] 'cafe' 카테고리는 거래 1건에서 사용 중이라 삭제할 수 없습니다.` 두 번째는 `[안내] 'cafe' → 'food' 로 변경: 거래 1건, 반복 내역 규칙 0건` 과 `[삭제 완료] category=cafe`
+- **설명:** "사용 중인 카테고리를 그냥 지우면 그 거래가 없는 카테고리를 가리키게 되므로 막습니다. 과제가 제시한 두 방식, 삭제 차단과 대체 카테고리 요구를 모두 지원합니다. 거래를 먼저 옮기고 카테고리를 마지막에 지워서, 중간에 실패해도 데이터가 어긋나지 않습니다."
+
+#### 15단계. CSV 내보내기와 가져오기 ①
+
+```powershell
+python -m budget_app export -out export.csv -month 2024-01
+Get-Content export.csv -Encoding UTF8
+python -m budget_app export -out x.csv
+python -m budget_app import -from export.csv
+```
+
+- **확인:** `[완료] export.csv (5 records)` → CSV 내용(헤더 `date,type,category,amount,memo,tags` + 5줄) → 조건 없는 export는 `[오류] export 는 기간 조건이 하나 이상 필요합니다.` → `[완료] imported=5, skipped=0`
+- **설명:** "export는 `-month` 또는 `-from`/`-to` 중 하나 이상이 필수입니다. CSV는 UTF-8에 헤더를 포함하고 스키마를 고정했습니다. import는 한 행씩 add와 **같은 검증 함수**로 검사해서, 틀린 행은 건너뛰고 skipped로 셉니다. 전체가 한 번에 반영되어, 도중에 실패하면 기존 데이터는 그대로입니다."
+- **참고:** 같은 파일을 가져왔으므로 거래가 5건 늘어납니다(TX-000006 ~ TX-000010). 중복을 막지 않는 것은 README 4절에 명시한 정책입니다.
+
+#### 16단계. 실행 로그 — 데코레이터의 결과 ④
+
+```powershell
+Get-Content data\app.log -Encoding UTF8 -Tail 6
+```
+
+- **확인:** `시작 cmd_import`, `완료 cmd_import (0.5ms)` 처럼 명령 이름, 성공/실패, 걸린 시간이 기록되어 있다(시간은 실행마다 다름). 15단계에서 일부러 실패시킨 export도 `실패 cmd_export ... AppError` 로 남아 있다.
+- **설명:** "이 로그는 명령 함수 안에 쓴 코드가 아니라 `@log_execution` 데코레이터가 남긴 것입니다. 명령 함수 18개에 `@` 한 줄씩만 붙였습니다."
+
+#### 17단계. 보너스 기능 ①
+
+```powershell
+python -m budget_app backup
+python -m budget_app recurring add
+python -m budget_app recurring apply -month 2024-02
+python -m budget_app recurring apply -month 2024-02
+python -m budget_app search -from 2024-02-01 -to 2024-02-29
+```
+
+`recurring add` 입력: 매월 며칠 `25` / 타입 `income` / 카테고리 `salary` / 금액 `3000000` / 메모 `월급` / 태그 `pay`
+
+- **확인:** `[백업 완료] backups\backup_날짜_시각.zip (파일 4개)` → `[저장 완료] id=RC-0001` → 첫 apply는 `created=1, skipped=0` → 두 번째 apply는 `created=0, skipped=1` → 2024-02-25 월급 1건(태그 `pay,auto:RC-0001`)
+- **설명:** "백업은 저장 파일을 타임스탬프가 붙은 zip으로 묶습니다. 반복 내역은 규칙을 등록해 두고 원하는 달에 거래로 만듭니다. 자동 생성된 거래에 `auto:RC-0001` 태그를 붙여 두기 때문에, 같은 달에 두 번 실행해도 중복으로 만들지 않습니다."
+
+#### 18단계. 코드를 열어 설명 ②③④⑤
+
+VS Code 탐색기에서 파일을 클릭해 엽니다. `Ctrl` + `F` 로 함수 이름을 찾으면 빠릅니다.
+
+| 목표 | 열 파일 | 찾을 이름 | 설명 |
+| --- | --- | --- | --- |
+| ② 계층 | (탐색기의 `budget_app` 폴더) | 파일 8개 | "CLI → 서비스 → 저장소 한 방향으로만 부릅니다. `services.py`에는 `print`와 `input`이 없고, `cli.py`는 파일을 직접 열지 않습니다. 그래서 화면을 바꿔도 규칙은 그대로고, 저장 방식을 바꿔도 `repository.py`만 고치면 됩니다." |
+| ② 모델 | `models.py` | `class Transaction` | "`@dataclass`로 거래 1건의 항목을 정의했습니다. id, type, date, amount, category는 필수이고 memo와 tags는 선택입니다." |
+| ③ 제너레이터 | `repository.py` | `def iter_records` | "`for line in file`로 한 줄씩 읽고 `yield`로 한 건씩 내보냅니다. `return`은 전부 만들어 한 번에 돌려주지만, `yield`는 달라고 할 때마다 하나씩 주고 멈춥니다." |
+| ③ 최신순 | `services.py` | `def list_latest` | "`heapq.nlargest`에 제너레이터를 그대로 넘깁니다. 전체를 목록으로 만들지 않고 상위 N건만 유지합니다." |
+| ④ 예외 처리 | `decorators.py` | `def handle_errors` | "`try`로 원래 함수를 실행하고, 오류가 나면 종류별로 받아 `[오류]`/`[힌트]`를 출력한 뒤 종료 코드를 돌려줍니다. 예상하지 못한 오류도 스택트레이스 없이 처리합니다." |
+| ④ 적용 위치 | `cli.py` | `@handle_errors`, `@log_execution` | "`run` 함수에 예외 처리, 모든 `cmd_` 함수에 실행 로그를 붙였습니다. 각 함수에 try/except를 복사하지 않고 한 곳에서 관리합니다." |
+| ⑤ 타입 힌트 | `repository.py` | `def get` | "`-> Transaction | None`만 봐도 '없으면 None이 온다'는 약속이 보입니다. 그래서 호출하는 쪽이 None일 때 '없는 데이터' 오류를 내도록 처리했습니다." |
+| ⑤ 타입 힌트 | `services.py` | `def validate_amount` | "`(value: str | int) -> int`. 입력이 문자열이든 숫자든, 통과하면 항상 정수라는 것이 보장됩니다." |
+| ① 원자적 저장 | `repository.py` | `def rewrite` | "임시 파일에 전부 쓴 뒤 `os.replace`로 한 번에 교체합니다. 실패하면 임시 파일만 지우고 원본은 그대로 둡니다." |
+
+### 15-4. 예상 질문과 답
+
+| 질문 | 답 |
+| --- | --- |
+| 왜 CSV가 아니라 JSONL인가요? | 태그가 목록이라 JSONL은 그대로 저장되고, 한 줄이 완전한 1건이라 한 줄씩 읽는 스트리밍에 맞습니다. CSV는 엑셀과 주고받는 import/export에만 씁니다. |
+| 검색은 정렬을 하는데 스트리밍이 맞나요? | 파일은 한 줄씩 읽고, 조건에 맞는 거래만 모아 정렬합니다. 파일 전체를 메모리에 올리지 않습니다. `-limit`을 주면 list처럼 상위 N건만 유지합니다. |
+| id는 어떻게 만드나요? | 지금까지의 가장 큰 번호 + 1입니다. 줄 수로 만들면 삭제 후 번호가 겹칩니다. |
+| 수정 중에 프로그램이 꺼지면요? | 임시 파일에 쓰는 중이었다면 원본이 그대로 남습니다. 교체는 마지막 한 번에 일어납니다. |
+| 데코레이터를 안 쓰면 어떻게 되나요? | 명령 함수 18개에 같은 try/except와 시간 측정 코드를 반복해야 하고, 오류 문구 형식을 바꾸려면 18곳을 고쳐야 합니다. |
+| 타입 힌트가 틀리면 실행이 안 되나요? | 실행은 됩니다. 타입 힌트는 실행을 막는 장치가 아니라, 읽는 사람과 편집기에게 주는 약속입니다. |
+| 외부 라이브러리를 썼나요? | 쓰지 않았습니다. argparse, csv, json, heapq, zipfile, logging 등 표준 라이브러리만 사용했습니다. |
+| 클래스는 몇 개인가요? | dataclass 6개(모델), 저장소 클래스 5개, 서비스 클래스 1개, 오류 클래스 1개입니다. |
+| 같은 CSV를 두 번 가져오면요? | 두 번 등록됩니다. 규칙을 단순하게 유지하려는 선택이며 README에 명시했습니다. |
+| 개선하고 싶은 점은요? | 여러 사람이 함께 쓰려면 저장소를 데이터베이스로 바꿔야 합니다. 계층을 나눠 두어서 `repository.py`만 교체하면 됩니다. 응용 방향은 13절의 재고 수불 관리입니다. |
+
+### 15-5. 시연 중 문제가 생기면
+
+| 증상 | 대처 |
+| --- | --- |
+| `No module named budget_app` | 프로젝트 폴더(README.md가 있는 곳)가 아닌 곳에서 실행했습니다. `cd`로 이동합니다. |
+| `python`을 찾을 수 없음 | `py -m budget_app ...` 으로 실행합니다. |
+| `Get-Content` 결과의 한글이 깨짐 | `-Encoding UTF8`을 붙였는지 확인합니다. 또는 VS Code에서 파일을 직접 엽니다. |
+| id가 가이드와 다름 | 이전 데이터가 남아 있습니다. 15-1의 `Rename-Item data data_old` 후 다시 시작합니다. |
+| 대화형 입력 중 잘못 들어감 | `Ctrl` + `C` 로 중단하면 저장되지 않습니다. 명령을 다시 실행합니다. |
+| 시연 후 원래 데이터로 복구 | `Remove-Item -Recurse data` 후 `Rename-Item data_old data` |
