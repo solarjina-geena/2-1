@@ -200,9 +200,32 @@ def cmd_category_list(args: argparse.Namespace, service: BudgetService) -> int:
 
 @log_execution
 def cmd_category_remove(args: argparse.Namespace, service: BudgetService) -> int:
-    raw = args.name if args.name is not None else ask("삭제할 카테고리명: ", validate_category_name)
-    name = service.remove_category(raw)
-    print(f"[삭제 완료] category={name}")
+    interactive = args.name is None
+    raw = ask("삭제할 카테고리명: ", validate_category_name) if interactive else args.name
+    replace: str | None = args.replace
+
+    # 대화형으로 실행했는데 사용 중인 카테고리라면, 대체 카테고리를 그 자리에서 물어본다.
+    if interactive and replace is None:
+        name, tx_count, rule_count = service.category_usage(raw)
+        if tx_count or rule_count:
+            print(f"'{name}' 카테고리는 거래 {tx_count}건, 반복 내역 규칙 {rule_count}건에서 사용 중입니다.")
+            others = [item for item in service.list_categories() if item != name]
+            print(f"  대체할 수 있는 카테고리: {', '.join(others) if others else '(없음)'}")
+            replace = ask(
+                "대체할 카테고리(엔터=삭제 취소): ",
+                lambda text: service.check_replacement(name, text) if text else None,
+            )
+            if replace is None:
+                print("[취소] 삭제하지 않았습니다.")
+                return 0
+
+    result = service.remove_category(raw, replace)
+    if result.moved_transactions or result.moved_rules:
+        print(
+            f"[안내] '{result.name}' → '{result.replaced_by}' 로 변경: "
+            f"거래 {result.moved_transactions}건, 반복 내역 규칙 {result.moved_rules}건"
+        )
+    print(f"[삭제 완료] category={result.name}")
     return 0
 
 
@@ -416,10 +439,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = _new_command(category_commands, "list", "카테고리 목록을 출력합니다.", f"{PROG} category list")
     p.set_defaults(handler=cmd_category_list)
     p = _new_command(
-        category_commands, "remove", "카테고리를 삭제합니다 (사용 중인 카테고리는 삭제할 수 없습니다).",
-        f"{PROG} category remove -name cafe",
+        category_commands, "remove", "카테고리를 삭제합니다 (사용 중이면 -replace 로 대체 카테고리를 지정).",
+        f"{PROG} category remove -name cafe\n  {PROG} category remove -name cafe -replace food",
     )
     p.add_argument("-name", "--name", metavar="NAME", help="카테고리명 (생략하면 입력을 받습니다)")
+    p.add_argument("-replace", "--replace", metavar="NAME", help="사용 중인 거래와 반복 내역을 옮길 대체 카테고리")
     p.set_defaults(handler=cmd_category_remove)
 
     # update (옵션 방식으로 고정)

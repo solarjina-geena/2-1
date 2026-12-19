@@ -121,6 +121,16 @@ class MonthlySummary:
 
 
 @dataclass
+class CategoryRemoval:
+    """category remove 명령의 처리 결과."""
+
+    name: str                       # 삭제한 카테고리
+    replaced_by: str | None = None  # 대체 카테고리 (없으면 None)
+    moved_transactions: int = 0     # 대체 카테고리로 옮긴 거래 건수
+    moved_rules: int = 0            # 대체 카테고리로 옮긴 반복 내역 규칙 건수
+
+
+@dataclass
 class ImportResult:
     """import 명령의 처리 결과."""
 

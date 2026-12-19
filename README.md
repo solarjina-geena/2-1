@@ -115,7 +115,22 @@ python -m budget_app category list
 python -m budget_app category add              # 카테고리명을 입력받음
 python -m budget_app category add -name cafe   # 바로 지정
 python -m budget_app category remove -name cafe
+python -m budget_app category remove -name cafe -replace food   # 사용 중이면 대체 카테고리로 옮기고 삭제
 ```
+
+사용 중인 카테고리는 그냥은 삭제되지 않습니다. `-replace`로 대체 카테고리를 주면, 해당 거래와 반복 내역 규칙을 한 번에 옮긴 뒤 삭제합니다.
+
+```
+$ python -m budget_app category remove -name cafe
+[오류] 'cafe' 카테고리는 거래 2건, 반복 내역 규칙 1건에서 사용 중이라 삭제할 수 없습니다.
+[힌트] 대체 카테고리를 지정하면 옮긴 뒤 삭제합니다. 예: category remove -name cafe -replace <다른 카테고리>
+
+$ python -m budget_app category remove -name cafe -replace food
+[안내] 'cafe' → 'food' 로 변경: 거래 2건, 반복 내역 규칙 1건
+[삭제 완료] category=cafe
+```
+
+`-name` 없이 대화형으로 실행하면, 사용 중일 때 대체할 카테고리를 그 자리에서 물어봅니다(엔터만 치면 삭제 취소).
 
 ### 수정 / 삭제
 
@@ -172,7 +187,7 @@ import 규칙
 | 저장 포맷 | JSONL |
 | 카테고리 파일이 비어 있을 때 | (안 A) 기본 카테고리 자동 생성: food, transport, rent, salary, etc |
 | update 방식 | (안 A) 옵션 기반: `update -id <id> [-date] [-type] [-category] [-amount] [-memo] [-tags]` |
-| 사용 중인 카테고리 삭제 | 삭제를 막고 안내 메시지 출력 |
+| 사용 중인 카테고리 삭제 | 기본은 삭제 차단. 대체 카테고리(`-replace`)를 주면 거래·반복 내역을 옮긴 뒤 삭제 (과제의 두 방식 모두 지원) |
 | 입력 중 등록되지 않은 카테고리 | 새로 만들지 y/n으로 확인 후 바로 등록 (`add`, `recurring add` 공통) |
 | 금액 | 양수 정수 |
 | 종료 코드 | 정상 0 / 실행 오류 1 / 명령 형식 오류 2 |
@@ -244,7 +259,7 @@ $ python -m budget_app delete -id TX-999999
 | 3 | 거래 검색(search) — `-from/-to`, `-category`, `-type`, `-q`, `-tag` | 완료 | `services.iter_filtered`, `services.search` |
 | 4 | 월별 요약(summary) — 총수입/총지출/잔액, TOP N, 데이터 없음 | 완료 | `services.summarize` |
 | 5 | 예산(budget set) — 저장, summary에 사용률·초과 경고 | 완료 | `repository.BudgetStore`, `cli.cmd_summary` |
-| 6 | 카테고리(category add/list/remove) — 사용 중이면 삭제 차단 | 완료 | `repository.CategoryStore`, `services.remove_category` |
+| 6 | 카테고리(category add/list/remove) — 사용 중이면 삭제 차단 또는 대체 카테고리 지정 | 완료 | `repository.CategoryStore`, `services.remove_category` |
 | 7 | 거래 수정(update) — 옵션 방식, 없는 id 처리 | 완료 | `services.update_transaction` |
 | 8 | 거래 삭제(delete) — 없는 id 처리 | 완료 | `services.delete_transaction` |
 | 9 | 가져오기(import) — 처리 건수 출력 | 완료 | `services.import_csv` |
@@ -411,7 +426,7 @@ $ python -m budget_app import -from export.csv
 
 $ python -m budget_app category remove -name food
 [오류] 'food' 카테고리는 거래 2건에서 사용 중이라 삭제할 수 없습니다.
-[힌트] search -category food 로 거래를 확인한 뒤, update로 카테고리를 바꾸거나 delete로 지우고 다시 시도하세요.
+[힌트] 대체 카테고리를 지정하면 옮긴 뒤 삭제합니다. 예: category remove -name food -replace <다른 카테고리>
 (종료 코드: 1)
 
 $ python -m budget_app delete -id TX-999999
@@ -670,7 +685,8 @@ flowchart LR
 | 2026-12-19 | 검토 | 영수증 사진으로 지출을 입력하는 기능 검토 (14-3) |
 | 2026-12-19 | 검토 | 이전 과제(B1-3, 노코드 자동화)와 비교, 재무·회계 및 재고 관리로의 응용 가능성 검토 |
 | 2026-12-19 | 추가 | 확장 계획(13절)과 진행 과정(14절)을 README에 추가 |
-| 2026-12-19 | 수정 | 입력 도중 새 카테고리를 바로 만들 수 있게 변경 (14-2의 마지막 항목) |
+| 2026-12-19 | 수정 | 입력 도중 새 카테고리를 바로 만들 수 있게 변경 (14-2) |
+| 2026-12-19 | 수정 | 사용 중인 카테고리를 대체 카테고리로 옮기고 삭제하는 `-replace` 옵션 추가 (14-2) |
 
 ### 14-2. 구현 과정에서 다룬 문제와 해결
 
@@ -686,6 +702,7 @@ flowchart LR
 | 입력이 중간에 끊기면 스택트레이스 출력 | `input()`의 `EOFError` 미처리 | `handle_errors`에서 `EOFError`, `KeyboardInterrupt`도 처리 |
 | 저장 파일의 한 줄이 깨지면 스택트레이스 출력 | JSON 해석 오류 미처리 | 몇 번째 줄이 손상됐는지 알려 주는 오류로 변환 |
 | `add` 도중 새 카테고리가 필요하면 입력을 중단하고 `category add` 후 처음부터 다시 해야 함 | 없는 카테고리는 오류만 내고 다시 묻도록 만들었음 | `ask_category()`를 추가해 "새로 만들까요? (y/n)" 확인 후 바로 등록. 한글 입력 상태의 `ㅛ`도 y로 인정 |
+| 사용 중인 카테고리를 지우려면 거래를 `update`로 한 건씩 바꿔야 함 | 과제의 두 방식(삭제 차단 / 대체 카테고리 요구) 중 차단만 구현했음 | `category remove -replace <카테고리>` 추가. 거래와 반복 내역 규칙을 먼저 옮기고 마지막에 카테고리를 지워, 중간에 실패해도 없는 카테고리를 가리키는 거래가 생기지 않게 함 |
 
 ### 14-3. 검토했지만 넣지 않은 것
 

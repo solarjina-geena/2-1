@@ -144,6 +144,21 @@ class TransactionRepository:
     def count_by_category(self, category: str) -> int:
         return sum(1 for tx in self.iter_all() if tx.category == category)
 
+    def change_category(self, old: str, new: str) -> int:
+        """old 카테고리의 거래를 모두 new 로 바꾼다. 바꾼 건수를 돌려준다."""
+        changed = 0
+
+        def records() -> Iterator[dict[str, Any]]:
+            nonlocal changed
+            for tx in self.iter_all():
+                if tx.category == old:
+                    tx.category = new
+                    changed += 1
+                yield tx.to_dict()
+
+        self._file.rewrite(records())  # 한 건씩 읽어 임시 파일에 쓰고 한 번에 교체
+        return changed
+
 
 class CategoryStore:
     """카테고리 저장소 (categories.jsonl)."""
@@ -250,3 +265,15 @@ class RecurringStore:
 
     def remove(self, rule_id: str) -> None:
         self._file.rewrite(rule.to_dict() for rule in self.all() if rule.id != rule_id)
+
+    def change_category(self, old: str, new: str) -> int:
+        """old 카테고리를 쓰는 규칙을 모두 new 로 바꾼다. 바꾼 건수를 돌려준다."""
+        rules = self.all()
+        changed = 0
+        for rule in rules:
+            if rule.category == old:
+                rule.category = new
+                changed += 1
+        if changed:
+            self._file.rewrite(rule.to_dict() for rule in rules)
+        return changed

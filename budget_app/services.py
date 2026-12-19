@@ -16,7 +16,15 @@ from datetime import datetime
 from pathlib import Path
 
 from .errors import AppError
-from .models import TX_TYPES, Budget, ImportResult, MonthlySummary, RecurringRule, Transaction
+from .models import (
+    TX_TYPES,
+    Budget,
+    CategoryRemoval,
+    ImportResult,
+    MonthlySummary,
+    RecurringRule,
+    Transaction,
+)
 from .repository import (
     BudgetStore,
     CategoryStore,
@@ -180,21 +188,53 @@ class BudgetService:
         self.categories.add(name)
         return name
 
-    def remove_category(self, text: str) -> str:
+    def category_usage(self, text: str) -> tuple[str, int, int]:
+        """(카테고리명, 사용 중인 거래 건수, 사용 중인 반복 내역 규칙 건수)"""
         name = self.require_category(text)
-        in_use = self.transactions.count_by_category(name)
-        if in_use:
+        tx_count = self.transactions.count_by_category(name)
+        rule_count = sum(1 for rule in self.recurring.all() if rule.category == name)
+        return name, tx_count, rule_count
+
+    def check_replacement(self, name: str, replace_with: str) -> str:
+        """대체 카테고리가 등록되어 있고, 삭제할 카테고리와 다른지 확인한다."""
+        target = self.require_category(replace_with)
+        if target == name:
             raise AppError(
-                f"'{name}' 카테고리는 거래 {in_use}건에서 사용 중이라 삭제할 수 없습니다.",
-                f"search -category {name} 로 거래를 확인한 뒤, update로 카테고리를 바꾸거나 delete로 지우고 다시 시도하세요.",
+                "삭제할 카테고리와 대체 카테고리가 같습니다.",
+                "대체 카테고리에는 다른 카테고리를 지정하세요.",
             )
-        if any(rule.category == name for rule in self.recurring.all()):
+        return target
+
+    def remove_category(self, text: str, replace_with: str | None = None) -> CategoryRemoval:
+        """카테고리를 삭제한다.
+
+        - 사용 중이 아니면 바로 삭제한다.
+        - 사용 중이면 삭제를 막는다. 단, 대체 카테고리(replace_with)를 주면
+          해당 거래와 반복 내역 규칙을 대체 카테고리로 옮긴 뒤 삭제한다.
+        """
+        name, tx_count, rule_count = self.category_usage(text)
+        result = CategoryRemoval(name=name)
+        if replace_with is not None:
+            result.replaced_by = self.check_replacement(name, replace_with)
+        elif tx_count or rule_count:
+            used = []
+            if tx_count:
+                used.append(f"거래 {tx_count}건")
+            if rule_count:
+                used.append(f"반복 내역 규칙 {rule_count}건")
             raise AppError(
-                f"'{name}' 카테고리는 반복 내역 규칙에서 사용 중이라 삭제할 수 없습니다.",
-                "recurring list 로 확인한 뒤 recurring remove 로 규칙을 먼저 지우세요.",
+                f"'{name}' 카테고리는 {', '.join(used)}에서 사용 중이라 삭제할 수 없습니다.",
+                f"대체 카테고리를 지정하면 옮긴 뒤 삭제합니다. 예: category remove -name {name} -replace <다른 카테고리>",
             )
+        # 순서가 중요하다: 먼저 옮기고, 마지막에 카테고리를 지운다.
+        # 중간에 실패해도 '없는 카테고리를 가리키는 거래'는 생기지 않는다.
+        if result.replaced_by is not None:
+            if tx_count:
+                result.moved_transactions = self.transactions.change_category(name, result.replaced_by)
+            if rule_count:
+                result.moved_rules = self.recurring.change_category(name, result.replaced_by)
         self.categories.remove(name)
-        return name
+        return result
 
     # ----- 거래 추가/수정/삭제 ---------------------------------------------
 
