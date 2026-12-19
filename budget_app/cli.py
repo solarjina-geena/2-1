@@ -52,11 +52,35 @@ def ask(label: str, parse: Callable[[str], T]) -> T:
             print_error(error.message, error.hint)
 
 
+YES_ANSWERS: tuple[str, ...] = ("y", "yes", "ㅛ", "예", "네")  # 'ㅛ'는 한글 입력 상태에서 y를 누른 경우
+
+
+def ask_category(service: BudgetService) -> str:
+    """카테고리를 입력받는다. 등록되지 않은 이름이면 그 자리에서 새로 만들지 물어본다."""
+    while True:
+        print(f"  등록된 카테고리: {', '.join(service.list_categories())}")
+        name = input("카테고리: ").strip()
+        if not name:
+            print_error("카테고리가 비어 있습니다.", "위 목록에서 고르거나 새 이름을 입력하세요.")
+            continue
+        if name in service.list_categories():
+            return name
+        answer = input(f"'{name}' 은(는) 등록되지 않은 카테고리입니다. 새로 만들까요? (y/n): ")
+        if answer.strip().lower() not in YES_ANSWERS:
+            continue  # 만들지 않으면 목록을 다시 보여 주고 다시 묻는다
+        try:
+            created = service.add_category(name)
+        except AppError as error:  # 쉼표가 들어간 이름 등
+            print_error(error.message, error.hint)
+            continue
+        print(f"[저장 완료] category={created}")
+        return created
+
+
 def ask_transaction_fields(service: BudgetService) -> tuple[str, str, int, str, list[str]]:
     """타입/카테고리/금액/메모/태그를 순서대로 입력받는다. (add, recurring add 공용)"""
     tx_type = ask("타입(income/expense): ", validate_type)
-    print(f"  등록된 카테고리: {', '.join(service.list_categories())}")
-    category = ask("카테고리: ", service.require_category)
+    category = ask_category(service)
     amount = ask("금액(양수): ", validate_amount)
     memo = input("메모(선택): ").strip()
     tags = parse_tags(input("태그(쉼표로 구분, 없으면 엔터): "))
